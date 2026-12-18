@@ -1,0 +1,10 @@
+# Training / evaluation on Google Colab (torch, numpy, pandas, sklearn, matplotlib are already installed there)
+torch>=2.1
+numpy
+pandas
+pillow
+scikit-learn
+matplotlib
+onnx
+onnxruntime
+opencv-python-headless

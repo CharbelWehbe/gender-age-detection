@@ -1,0 +1,5 @@
+# The app on your PC (no PyTorch needed)
+numpy
+opencv-python>=4.10
+onnxruntime>=1.18
+gradio>=5.0
