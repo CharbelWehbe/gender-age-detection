@@ -159,17 +159,18 @@ def to_float(x_uint8):
 
 
 def gpu_augment(x):
-    """x: float [N,3,H,W] in [0,1]. Random flip, rotation, zoom, shift, colour jitter, grayscale, erasing."""
+    """x: float [N,3,H,W] in [0,1]. Flip, rotation, zoom, shift, colour jitter, grayscale, erasing, webcam effects."""
     n, dev = x.shape[0], x.device
 
     # horizontal flip (50%)
     flip = torch.rand(n, device=dev) < 0.5
     x = torch.where(flip[:, None, None, None], x.flip(3), x)
 
-    # random affine: rotation +-12 deg, zoom 0.9..1.12, shift +-7%
+    # random affine: rotation +-12 deg, zoom 0.8..1.25, shift +-10%
+    # (wide zoom range = the model does not depend on exactly how the face detector crops the face)
     ang = (torch.rand(n, device=dev) * 2 - 1) * math.radians(12)
-    scale = torch.empty(n, device=dev).uniform_(0.9, 1.12)
-    tx, ty = [(torch.rand(n, device=dev) * 2 - 1) * 0.07 for _ in range(2)]
+    scale = torch.empty(n, device=dev).uniform_(0.8, 1.25)
+    tx, ty = [(torch.rand(n, device=dev) * 2 - 1) * 0.10 for _ in range(2)]
     cos, sin = torch.cos(ang) / scale, torch.sin(ang) / scale
     theta = torch.stack([torch.stack([cos, -sin, tx], 1), torch.stack([sin, cos, ty], 1)], 1)
     grid = F.affine_grid(theta, x.shape, align_corners=False)
@@ -178,7 +179,8 @@ def gpu_augment(x):
     # colour jitter: brightness, contrast, saturation (+-25%)
     def rnd(lo, hi):
         return torch.empty(n, 1, 1, 1, device=dev).uniform_(lo, hi)
-    x = x * rnd(0.75, 1.25)
+    x = x * rnd(0.6, 1.3)                       # brightness (incl. darker rooms)
+    x = x * (1 + (torch.rand(n, 3, 1, 1, device=dev) * 2 - 1) * 0.08)  # colour cast (warm/cold light)
     mean = x.mean(dim=(1, 2, 3), keepdim=True)
     x = (x - mean) * rnd(0.75, 1.25) + mean
     gray = (0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3])
@@ -198,4 +200,32 @@ def gpu_augment(x):
            ((xx - cx[:, None, None]).abs() < ew[:, None, None] / 2) & erase[:, None, None]
     x = x.masked_fill(mask[:, None], 0.5)
 
-    return x.clamp_(0, 1)
+    return webcam_degrade(x).clamp_(0, 1)
+
+
+def webcam_degrade(x):
+    """Simulate real webcam images: low resolution, blur and sensor noise."""
+    n, dev, h = x.shape[0], x.device, x.shape[2]
+
+    # low resolution: shrink to 32..96 px and enlarge back (35% of images)
+    low = torch.rand(n, device=dev) < 0.35
+    if low.any():
+        s = int(torch.randint(32, 97, (1,)).item())
+        small = F.interpolate(x[low], size=(s, s), mode="bilinear", antialias=True, align_corners=False)
+        x[low] = F.interpolate(small, size=(h, h), mode="bilinear", align_corners=False)
+
+    # gaussian blur, sigma 0.6..1.6 (30% of images)
+    blur = torch.rand(n, device=dev) < 0.30
+    if blur.any():
+        sigma = float(torch.empty(1).uniform_(0.6, 1.6))
+        k = torch.arange(7, device=dev, dtype=x.dtype) - 3
+        k = torch.exp(-k ** 2 / (2 * sigma ** 2)); k = k / k.sum()
+        xb = x[blur]
+        xb = F.conv2d(F.pad(xb, (3, 3, 0, 0), mode="reflect"), k.view(1, 1, 1, 7).repeat(3, 1, 1, 1), groups=3)
+        xb = F.conv2d(F.pad(xb, (0, 0, 3, 3), mode="reflect"), k.view(1, 1, 7, 1).repeat(3, 1, 1, 1), groups=3)
+        x[blur] = xb
+
+    # sensor noise (40% of images)
+    noisy = (torch.rand(n, 1, 1, 1, device=dev) < 0.40).float()
+    x = x + torch.randn_like(x) * torch.rand(n, 1, 1, 1, device=dev) * 0.05 * noisy
+    return x

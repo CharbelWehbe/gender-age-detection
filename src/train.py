@@ -15,7 +15,7 @@ from .model import AGE_SCALE, AgeGenderNet, count_parameters, normalize
 
 @dataclass
 class Config:
-    out_dir: str = "/content/drive/MyDrive/gender-age-detection/runs/run1"
+    out_dir: str = "/content/drive/MyDrive/gender-age-detection/runs/run2"
     epochs: int = 60
     batch_size: int = 128
     lr: float = 2e-3

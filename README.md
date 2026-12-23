@@ -94,7 +94,7 @@ for this to work (GitHub → repo → Settings → *Change visibility*).
 1. **Runtime → Change runtime type → T4 GPU → Save** (important: on CPU training would take many hours).
 2. **Runtime → Run all.**
 3. Each epoch prints validation gender accuracy and age MAE. Checkpoints go to
-   `My Drive/gender-age-detection/runs/run1/`. If Colab disconnects, just **Run all** again: it resumes.
+   `My Drive/gender-age-detection/runs/run2/`. If Colab disconnects, just **Run all** again: it resumes.
 
 ### Step 4 — Evaluate & export (notebook `03_evaluate_and_export.ipynb`)
 Run all cells. You get the test-set results (copy them into the table above), plots, a fairness check,
