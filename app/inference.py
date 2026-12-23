@@ -197,7 +197,9 @@ def measure_crop_settings(predictor, image_paths, pad=60):
         if len(faces) == 0:
             continue
         face = max(faces, key=lambda f: f[2] * f[3]).copy()
-        face[:14:2] -= pad; face[1:14:2] -= pad  # back to original-photo coordinates
+        # back to original-photo coordinates: shift x, y and the 5 landmarks (NOT width/height)
+        face[[0, 4, 6, 8, 10, 12]] -= pad
+        face[[1, 5, 7, 9, 11, 13]] -= pad
         bs, cx, cy, th = AgeGenderPredictor.face_frame(face)
         dx, dy = (W / 2 - cx) / bs, (H / 2 - cy) / bs  # photo centre relative to box centre
         margins.append(max(W, H) / bs)
