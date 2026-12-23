@@ -98,7 +98,7 @@ for this to work (GitHub → repo → Settings → *Change visibility*).
 
 ### Step 4 — Evaluate & export (notebook `03_evaluate_and_export.ipynb`)
 Run all cells. You get the test-set results (copy them into the table above), plots, a fairness check,
-and the file `My Drive/gender-age-detection/exports/age_gender.onnx`. You can also try an uploaded photo or a
+and the files `exports/age_gender.onnx` + `exports/crop_settings.json` in your Drive. You can also try an uploaded photo or a
 webcam snapshot directly in Colab.
 
 ### Step 5 — Save notebook changes back to GitHub
@@ -111,7 +111,8 @@ Colab is a remote server and cannot stream your webcam in real time, so the live
 1. Install **Python 3.11 or 3.12** from [python.org](https://www.python.org/downloads/) (tick *Add Python to PATH*).
 2. Get the code: GitHub repo page → green **Code** button → **Download ZIP** → unzip.
    (Or, if you installed Git: `git clone https://github.com/<you>/gender-age-detection.git`.)
-3. Download `age_gender.onnx` from Google Drive (`gender-age-detection/exports/`) and put it in `app/models/`.
+3. Download **`age_gender.onnx` and `crop_settings.json`** from Google Drive (`gender-age-detection/exports/`)
+   and put both in `app/models/`. The second file tells the app how to crop faces exactly like the training photos.
 4. Open a terminal in the project folder and run:
    ```bash
    python -m venv .venv

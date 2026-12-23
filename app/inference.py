@@ -7,6 +7,7 @@ Pipeline for every image / webcam frame:
   3. our ONNX model predicts P(female) and age for all faces in one batch (+ mirrored copy)
   4. for video, predictions are smoothed over time per face so the numbers don't flicker
 """
+import json
 import math
 import os
 import urllib.request
@@ -18,6 +19,7 @@ import onnxruntime as ort
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL = os.path.join(HERE, "models", "age_gender.onnx")
 DEFAULT_DETECTOR = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
+DEFAULT_SETTINGS = os.path.join(HERE, "models", "crop_settings.json")
 YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
              "face_detection_yunet/face_detection_yunet_2023mar.onnx")
 
@@ -38,8 +40,8 @@ def best_providers():
 
 
 class AgeGenderPredictor:
-    def __init__(self, model_path=DEFAULT_MODEL, detector_path=DEFAULT_DETECTOR,
-                 img_size=128, margin=1.55, min_face_score=0.75):
+    def __init__(self, model_path=DEFAULT_MODEL, detector_path=DEFAULT_DETECTOR, settings_path=DEFAULT_SETTINGS,
+                 img_size=128, min_face_score=0.75):
         if not os.path.exists(model_path):
             raise FileNotFoundError(
                 f"Model not found: {model_path}\nDownload age_gender.onnx from your Google Drive "
@@ -47,7 +49,17 @@ class AgeGenderPredictor:
         self.session = ort.InferenceSession(model_path, providers=best_providers())
         self.detector = cv2.FaceDetectorYN.create(ensure_detector(detector_path), "", (320, 320),
                                                   score_threshold=min_face_score)
-        self.img_size, self.margin = img_size, margin
+        self.img_size = img_size
+        # How to frame the face so it looks like the UTKFace training photos.
+        # crop_settings.json is measured on UTKFace by notebook 03 (see measure_crop_settings below).
+        st = {"margin": 1.2, "shift_x": 0.0, "shift_y": 0.0}
+        if settings_path and os.path.exists(settings_path):
+            with open(settings_path) as f:
+                st.update(json.load(f))
+            print(f"Crop settings from {os.path.basename(settings_path)}: {st}")
+        else:
+            print("WARNING: crop_settings.json not found in app/models -> using default framing (less accurate)")
+        self.margin, self.shift_x, self.shift_y = st["margin"], st["shift_x"], st["shift_y"]
         print("ONNX Runtime providers:", self.session.get_providers())
 
     # ---------------- detection ----------------
@@ -64,14 +76,27 @@ class AgeGenderPredictor:
         return faces
 
     # ---------------- alignment + crop ----------------
-    def align_crop(self, img_bgr, face):
+    @staticmethod
+    def face_frame(face):
+        """Box size, box centre and eye-line angle (radians) of a detected face."""
         x, y, w, h = face[:4]
-        (rx, ry), (lx, ly) = face[4:6], face[6:8]  # right eye, left eye
-        angle = math.degrees(math.atan2(ly - ry, lx - rx))
-        cx, cy = x + w / 2, y + h / 2
-        side = max(w, h) * self.margin
-        size = self.img_size
-        M = cv2.getRotationMatrix2D((float(cx), float(cy)), angle, size / side)
+        e1, e2 = face[4:6], face[6:8]
+        (ax, ay), (bx, by) = sorted([tuple(e1), tuple(e2)])  # eye on the image's left first
+        return max(w, h), x + w / 2, y + h / 2, math.atan2(by - ay, bx - ax)
+
+    def align_crop(self, img_bgr, face):
+        """Rotate the face upright and cut a square framed like the UTKFace photos."""
+        bs, cx, cy, th = self.face_frame(face)
+        # crop centre = box centre + shift (in box units, along the face's own axes)
+        cx += (self.shift_x * math.cos(th) - self.shift_y * math.sin(th)) * bs
+        cy += (self.shift_x * math.sin(th) + self.shift_y * math.cos(th)) * bs
+        side, size = bs * self.margin, self.img_size
+        # big faces: shrink the image smoothly first (like the training photos) to avoid jagged pixels
+        f = min(1.0, 2.0 * size / side)
+        if f < 1.0:
+            img_bgr = cv2.resize(img_bgr, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+            cx, cy, side = cx * f, cy * f, side * f
+        M = cv2.getRotationMatrix2D((float(cx), float(cy)), math.degrees(th), size / side)
         M[0, 2] += size / 2 - cx
         M[1, 2] += size / 2 - cy
         return cv2.warpAffine(img_bgr, M, (size, size), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -154,3 +179,29 @@ class FaceSmoother:
                 t["missed"] += 1
         self.tracks = [t for t in self.tracks if t["missed"] <= self.max_missed]
         return results
+
+
+def measure_crop_settings(predictor, image_paths, pad=60):
+    """Measure how UTKFace photos frame the face, relative to the detector's box.
+
+    A UTKFace photo IS the training crop, so for each photo we compute which margin and shift
+    would reproduce it exactly; the medians give the settings the app must use.
+    """
+    margins, sx, sy = [], [], []
+    for p in image_paths:
+        img = cv2.imread(p)
+        if img is None:
+            continue
+        H, W = img.shape[:2]
+        faces = predictor.detect(cv2.copyMakeBorder(img, pad, pad, pad, pad, cv2.BORDER_REPLICATE))
+        if len(faces) == 0:
+            continue
+        face = max(faces, key=lambda f: f[2] * f[3]).copy()
+        face[:14:2] -= pad; face[1:14:2] -= pad  # back to original-photo coordinates
+        bs, cx, cy, th = AgeGenderPredictor.face_frame(face)
+        dx, dy = (W / 2 - cx) / bs, (H / 2 - cy) / bs  # photo centre relative to box centre
+        margins.append(max(W, H) / bs)
+        sx.append(dx * math.cos(th) + dy * math.sin(th))   # express along the face's own axes
+        sy.append(-dx * math.sin(th) + dy * math.cos(th))
+    return {"margin": round(float(np.median(margins)), 4), "shift_x": round(float(np.median(sx)), 4),
+            "shift_y": round(float(np.median(sy)), 4), "measured_on": len(margins)}

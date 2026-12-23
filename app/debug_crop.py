@@ -27,13 +27,15 @@ if len(faces) == 0:
 face = max(faces, key=lambda f: f[2] * f[3])  # the biggest face
 
 tiles = []
-for m in [1.2, 1.35, 1.55, 1.75, 2.0]:
-    pred.margin = m
+base = pred.margin  # the measured value from crop_settings.json
+for k in [0.85, 1.0, 1.15]:
+    pred.margin = base * k
     crop = pred.align_crop(img, face)
     p, a = pred.predict_crops([crop])
-    print(f"margin {m:.2f}: {'Female' if p[0] >= 0.5 else 'Male'} | age {a[0]:.1f}")
+    tag = "  <- measured setting (what the app uses)" if k == 1.0 else ""
+    print(f"margin {pred.margin:.2f}: {'Female' if p[0] >= 0.5 else 'Male'} | age {a[0]:.1f}{tag}")
     tile = cv2.resize(crop, (256, 256))
-    cv2.putText(tile, f"m={m}  age={a[0]:.0f}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+    cv2.putText(tile, f"m={pred.margin:.2f}  age={a[0]:.0f}", (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
     tiles.append(tile)
 cv2.imwrite("debug_crops.jpg", np.hstack(tiles))
 print("Saved debug_crops.jpg")
