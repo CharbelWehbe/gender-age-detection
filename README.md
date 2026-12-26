@@ -19,10 +19,10 @@ Final demo: **upload a photo** or use your **live webcam** to get predictions in
 
 | Metric | Value |
 |---|---|
-| Gender accuracy | __ % |
-| Age MAE (mean absolute error) | __ years |
-| Age accuracy, 4 groups (child / young / adult / senior) | __ % |
-| Age within ±5 years | __ % |
+| Gender accuracy | 93.42 % |
+| Age MAE (mean absolute error) | 4.93 years years |
+| Age accuracy, 4 groups (child / young / adult / senior) | 76.24 % |
+| Age within ±5 years | 63.79 % |
 
 ---
 
